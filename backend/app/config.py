@@ -29,14 +29,29 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from: str = "PathPocket <no-reply@pathpocket.dev>"
 
-    # ASR (speech-to-text) — Aliyun Bailian / DashScope. The key stays server-side
-    # only; the Flutter client streams audio through /asr/stream and never sees it.
+    # ASR (speech-to-text). Both engines stay server-side only; the Flutter
+    # client streams audio through /asr/stream and never sees either key.
+    # Which engine a session uses when the client doesn't pass ?engine=.
+    asr_default_engine: str = "aliyun"
+
+    # Aliyun Bailian / DashScope.
     dashscope_api_key: str = ""
     # Switch to "fun-asr-realtime" (large-model, ~40% pricier, better term
     # robustness) by changing only this line — the SDK interface is identical.
     asr_model: str = "paraformer-realtime-v2"
     # Custom hotword vocabulary id for pathology terms. Empty disables hotwords.
     asr_vocabulary_id: str = ""
+
+    # Volcengine (火山引擎/豆包语音) streaming ASR.
+    volcengine_app_id: str = ""
+    volcengine_access_token: str = ""
+    # Resource id for the streaming ASR model — see backend/README.md for how
+    # to find this in the console.
+    volcengine_asr_resource_id: str = ""
+    # WebSocket endpoint for streaming ASR. The default is our best reading of
+    # the docs as of writing — verify against the console/docs once real
+    # credentials are available (see backend/README.md).
+    volcengine_asr_ws_url: str = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel"
 
     # WSI (whole-slide image) storage + tiling.
     wsi_storage_dir: str = "/data/wsi"
