@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../../../core/storage/secure_token_store.dart';
 import '../../../core/theme.dart';
+import '../../settings/presentation/asr_engine_provider.dart';
 import '../../voice_asr/data/asr_repository.dart';
 import '../../voice_asr/data/audio_recorder.dart';
 import '../../voice_asr/domain/asr_event.dart';
@@ -145,7 +146,8 @@ class _VoiceInputButtonState extends ConsumerState<VoiceInputButton> {
       });
       _showOverlay();
 
-      _asrSub = _asr.streamRecognize(audio, token: token).listen(
+      final engine = ref.read(asrEngineProvider).wireValue;
+      _asrSub = _asr.streamRecognize(audio, token: token, engine: engine).listen(
         (event) {
           if (!mounted) return;
           switch (event) {
@@ -164,6 +166,14 @@ class _VoiceInputButtonState extends ConsumerState<VoiceInputButton> {
         onError: (Object e) {
           debugPrint('[voice] asr stream error: $e');
           if (mounted) _stopListening();
+        },
+        // The backend transparently restarts the recognition session on
+        // silence/transient drops, so a "done" here (server sent "closed"
+        // with no error) should only happen after our own stop request —
+        // but reset the UI defensively if it ever fires while still
+        // listening, so a mic icon can't get stuck lit with no live stream.
+        onDone: () {
+          if (mounted && _listening) _stopListening();
         },
       );
     } catch (e) {

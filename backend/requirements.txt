@@ -16,6 +16,10 @@ openslide-bin==4.0.0.6
 Pillow==11.1.0
 # ASR — Aliyun DashScope official SDK, wraps the streaming WebSocket protocol.
 dashscope>=1.20.0
+# ASR — Volcengine has no official lightweight SDK; asr_volcengine.py speaks its
+# binary WS protocol directly over this. (Already a transitive dep of
+# uvicorn[standard]/dashscope, but we depend on it directly now.)
+websockets==16.0
 # Sqray .sdpc support lives in requirements-sdpc.txt and is installed only when
 # the image is built with --build-arg ENABLE_SDPC=1 (x86_64 only). Without it the
 # app falls back to "sdpc unsupported" (see slide_backend.sdpc_available).

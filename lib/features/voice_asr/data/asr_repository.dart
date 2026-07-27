@@ -20,9 +20,13 @@ class AsrRepository {
   Stream<AsrEvent> streamRecognize(
     Stream<Uint8List> audioFrames, {
     required String token,
+    String? engine,
   }) {
     final controller = StreamController<AsrEvent>();
-    final uri = Uri.parse('${config.backendWsUrl}/asr/stream?token=$token');
+    final engineQuery = engine != null ? '&engine=$engine' : '';
+    final uri = Uri.parse(
+      '${config.backendWsUrl}/asr/stream?token=$token$engineQuery',
+    );
     final channel = WebSocketChannel.connect(uri);
 
     StreamSubscription<Uint8List>? audioSub;

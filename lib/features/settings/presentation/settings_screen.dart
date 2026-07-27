@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'asr_engine_provider.dart';
 import 'font_scale_provider.dart';
 import 'theme_provider.dart';
 
@@ -11,6 +12,7 @@ class SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
     final fontScale = ref.watch(fontScaleProvider);
+    final asrEngine = ref.watch(asrEngineProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
@@ -23,6 +25,10 @@ class SettingsScreen extends ConsumerWidget {
           // ── 字体 ──────────────────────────────────────────────
           const _SectionHeader('字体'),
           _FontScaleTile(current: fontScale),
+          const Divider(height: 1),
+          // ── 语音输入 ──────────────────────────────────────────
+          const _SectionHeader('语音输入'),
+          _AsrEngineTile(current: asrEngine),
           const Divider(height: 1),
           // ── 关于 ──────────────────────────────────────────────
           const _SectionHeader('关于'),
@@ -94,6 +100,45 @@ class _ThemeTile extends ConsumerWidget {
             selected: {current},
             onSelectionChanged: (s) =>
                 ref.read(themeModeProvider.notifier).setMode(s.first),
+            style: SegmentedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── ASR engine tile ─────────────────────────────────────────────────────────
+
+class _AsrEngineTile extends ConsumerWidget {
+  const _AsrEngineTile({required this.current});
+  final AsrEngine current;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Row(
+        children: [
+          const Icon(Icons.record_voice_over_outlined, size: 22),
+          const SizedBox(width: 16),
+          const Expanded(child: Text('识别引擎')),
+          SegmentedButton<AsrEngine>(
+            segments: const [
+              ButtonSegment(
+                value: AsrEngine.aliyun,
+                label: Text('阿里云'),
+              ),
+              ButtonSegment(
+                value: AsrEngine.volcengine,
+                label: Text('火山引擎'),
+              ),
+            ],
+            selected: {current},
+            onSelectionChanged: (s) =>
+                ref.read(asrEngineProvider.notifier).setEngine(s.first),
             style: SegmentedButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 8),
             ),
