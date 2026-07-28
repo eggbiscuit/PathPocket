@@ -3,13 +3,17 @@
 Run from backend/:  .venv/bin/python scripts/asr_volc_demo.py [path-to-16k-pcm]
 
 This exercises `VolcengineAsrSession` end-to-end against the real service and
-prints every event it emits. Unlike scripts/asr_demo.py (Aliyun), there's no
-official SDK to cross-check against, so this script is also the first real
-check of whether `asr_volcengine.py`'s protocol assumptions (WebSocket URL,
-auth headers, request JSON shape, response `utterances`/`definite` fields)
-actually match the live service — see the module docstring in asr_volcengine.py
-for what's still unverified. Expect to need small field/URL corrections here
-after reading the actual error responses the console/docs turn up.
+prints every event it emits. Unlike scripts/asr_demo.py (Aliyun) there's no
+official SDK to cross-check against, so this is the check that the hand-rolled
+protocol in asr_volcengine.py still matches the live service.
+
+A 403 `requested resource not granted` at connect means
+VOLCENGINE_ASR_RESOURCE_ID doesn't match what the account actually opened —
+the API key itself is fine in that case.
+
+Note if you're behind a system-wide proxy: `websockets` picks up the macOS
+proxy config automatically, which breaks against this domestic endpoint. Run
+with `no_proxy=openspeech.bytedance.com` to bypass it.
 
 If no PCM file is given, generates 2s of silence so the connection + protocol
 wiring can be exercised even without real speech (expect no transcript — the
@@ -28,15 +32,8 @@ from app.config import get_settings  # noqa: E402
 
 async def main() -> None:
     settings = get_settings()
-    if not (
-        settings.volcengine_app_id
-        and settings.volcengine_access_token
-        and settings.volcengine_asr_resource_id
-    ):
-        print(
-            "VOLCENGINE_APP_ID / VOLCENGINE_ACCESS_TOKEN / "
-            "VOLCENGINE_ASR_RESOURCE_ID 未全部设置 — 无法连真实服务。"
-        )
+    if not (settings.volcengine_api_key and settings.volcengine_asr_resource_id):
+        print("VOLCENGINE_API_KEY / VOLCENGINE_ASR_RESOURCE_ID 未全部设置 — 无法连真实服务。")
         return
 
     if len(sys.argv) > 1:
