@@ -42,9 +42,10 @@ class Settings(BaseSettings):
     # Custom hotword vocabulary id for pathology terms. Empty disables hotwords.
     asr_vocabulary_id: str = ""
 
-    # Volcengine (火山引擎/豆包语音) streaming ASR.
-    volcengine_app_id: str = ""
-    volcengine_access_token: str = ""
+    # Volcengine (火山引擎/豆包语音) streaming ASR. The newer console issues a
+    # single `X-Api-Key` (not the older APP ID + Access Token pair) — see
+    # backend/README.md for where to find this and the resource id below.
+    volcengine_api_key: str = ""
     # Resource id for the streaming ASR model — see backend/README.md for how
     # to find this in the console.
     volcengine_asr_resource_id: str = ""

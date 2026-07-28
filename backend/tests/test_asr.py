@@ -203,15 +203,82 @@ def test_encode_decode_audio_only_request_roundtrip():
 
 def test_parse_response_final_vs_partial_utterance():
     payload = {
-        "utterances": [
-            {"text": "识别", "definite": True},
-            {"text": "识", "definite": False},
-        ]
+        "result": {
+            "text": "识别",
+            "utterances": [
+                {"text": "识别", "definite": True},
+                {"text": "识", "definite": False},
+            ],
+        }
     }
     frame = _make_server_frame(payload)
     parsed = asr_volcengine.parse_response(frame)
     assert parsed["type"] == "result"
     assert parsed["payload"] == payload
+
+
+def test_last_audio_packet_carries_negative_sequence():
+    # Flags bit 1 = "last packet", bit 0 = "a sequence number follows". The
+    # final packet must set both and carry a negative sequence.
+    frame = asr_volcengine.encode_audio_only_request(b"", 7, is_last=True)
+    assert frame[1] & 0x0F == asr_volcengine.FLAG_LAST_NEG_SEQUENCE
+    import struct
+
+    assert struct.unpack(">i", frame[4:8])[0] == -7
+
+
+def test_handle_frame_emits_each_settled_utterance_once():
+    # Responses are cumulative, so a settled utterance reappears in every later
+    # response — it must only produce one "final".
+    session = VolcengineAsrSession.__new__(VolcengineAsrSession)
+    session._queue = asyncio.Queue()
+    session._definite_sent = 0
+
+    def drain():
+        out = []
+        while not session._queue.empty():
+            out.append(session._queue.get_nowait())
+        return out
+
+    session._handle_frame(
+        {
+            "type": "result",
+            "payload": {"result": {"utterances": [{"text": "第一句", "definite": True}]}},
+        }
+    )
+    assert drain() == [{"type": "final", "text": "第一句"}]
+
+    # Same settled utterance again, plus a new in-progress one.
+    session._handle_frame(
+        {
+            "type": "result",
+            "payload": {
+                "result": {
+                    "utterances": [
+                        {"text": "第一句", "definite": True},
+                        {"text": "第二", "definite": False},
+                    ]
+                }
+            },
+        }
+    )
+    assert drain() == [{"type": "partial", "text": "第二"}]
+
+    # Second sentence settles.
+    session._handle_frame(
+        {
+            "type": "result",
+            "payload": {
+                "result": {
+                    "utterances": [
+                        {"text": "第一句", "definite": True},
+                        {"text": "第二句", "definite": True},
+                    ]
+                }
+            },
+        }
+    )
+    assert drain() == [{"type": "final", "text": "第二句"}]
 
 
 def test_parse_response_server_error():
@@ -303,8 +370,7 @@ class _FakeVolcengineWebSocket:
 
 
 async def test_volcengine_session_start_requires_credentials(monkeypatch):
-    monkeypatch.setattr(asr_volcengine._settings, "volcengine_app_id", "")
-    monkeypatch.setattr(asr_volcengine._settings, "volcengine_access_token", "")
+    monkeypatch.setattr(asr_volcengine._settings, "volcengine_api_key", "")
     monkeypatch.setattr(asr_volcengine._settings, "volcengine_asr_resource_id", "")
 
     session = VolcengineAsrSession(asyncio.get_running_loop())
@@ -314,8 +380,7 @@ async def test_volcengine_session_start_requires_credentials(monkeypatch):
 
 async def test_volcengine_session_restarts_on_unexpected_close(monkeypatch):
     settings = asr_volcengine._settings
-    monkeypatch.setattr(settings, "volcengine_app_id", "app")
-    monkeypatch.setattr(settings, "volcengine_access_token", "token")
+    monkeypatch.setattr(settings, "volcengine_api_key", "key")
     monkeypatch.setattr(settings, "volcengine_asr_resource_id", "resource")
 
     sockets: list[_FakeVolcengineWebSocket] = []

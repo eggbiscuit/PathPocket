@@ -16,11 +16,16 @@ actually opens a connection lives in `VolcengineAsrSession`, which mirrors
 resilience contract, so the WebSocket route in `routers/asr.py` can drive
 either engine identically.
 
-Protocol fields below (header layout, auth headers, response `definite` flag)
-are reconstructed from Volcengine's published streaming ASR docs and a
-third-party open-source client; the exact WebSocket URL, resource id, and
-request JSON shape should be re-verified against the console/docs once real
-`VOLCENGINE_*` credentials are available — see backend/README.md.
+Auth: the console now issues a single `X-Api-Key` (this project's
+`VOLCENGINE_API_KEY`) rather than the older `X-Api-App-Key`/`X-Api-Access-Key`
+pair some older docs and third-party clients still describe — this session
+sends `X-Api-Key` + `X-Api-Resource-Id` + `X-Api-Connect-Id` on connect, per
+the current console-issued credential model.
+
+Results are cumulative rather than incremental: each response repeats every
+utterance recognized so far, with `definite` marking the ones that have
+settled. `_handle_frame` therefore tracks how many settled utterances it has
+already forwarded, so a settled sentence is emitted as "final" exactly once.
 """
 
 import asyncio
@@ -49,9 +54,13 @@ MSG_TYPE_AUDIO_ONLY_REQUEST = 0b0010
 MSG_TYPE_FULL_SERVER_RESPONSE = 0b1001
 MSG_TYPE_SERVER_ERROR_RESPONSE = 0b1111
 
+# Bit 0 of the flags nibble means "a 4-byte sequence number follows the header";
+# bit 1 means "this is the last packet". So 0b0010 is a last packet with *no*
+# sequence field, while 0b0011 is a last packet carrying a negative sequence.
 FLAG_NO_SEQUENCE = 0b0000
-FLAG_POS_SEQUENCE = 0b0001  # payload preceded by a positive sequence number
-FLAG_LAST_AUDIO = 0b0010  # this is the final audio-only packet
+FLAG_POS_SEQUENCE = 0b0001
+FLAG_LAST_NO_SEQUENCE = 0b0010
+FLAG_LAST_NEG_SEQUENCE = 0b0011
 
 SERIALIZATION_JSON = 0b0001
 SERIALIZATION_NONE = 0b0000
@@ -76,11 +85,21 @@ def encode_full_client_request(params: dict[str, Any], sequence: int = 1) -> byt
 def encode_audio_only_request(
     audio: bytes, sequence: int, *, is_last: bool = False
 ) -> bytes:
-    """Encodes one chunk of raw PCM audio."""
-    flags = FLAG_LAST_AUDIO if is_last else FLAG_POS_SEQUENCE
+    """Encodes one chunk of raw PCM audio.
+
+    The final packet is flagged with a *negative* sequence number, which is how
+    the server knows the stream ended and should flush its last result.
+    """
+    if is_last:
+        return _encode(
+            MSG_TYPE_AUDIO_ONLY_REQUEST,
+            FLAG_LAST_NEG_SEQUENCE,
+            _gzip(audio),
+            sequence=-abs(sequence),
+        )
     return _encode(
         MSG_TYPE_AUDIO_ONLY_REQUEST,
-        flags,
+        FLAG_POS_SEQUENCE,
         _gzip(audio),
         sequence=sequence,
     )
@@ -98,7 +117,7 @@ def _encode(
         ]
     )
     body = b""
-    if flags & FLAG_POS_SEQUENCE or flags & FLAG_LAST_AUDIO:
+    if flags & 0b0001:  # bit 0 set = a sequence number field is present
         body += struct.pack(">i", sequence)
     body += struct.pack(">I", len(compressed_payload)) + compressed_payload
     return header + body
@@ -127,7 +146,7 @@ def parse_response(data: bytes) -> dict[str, Any]:
     if message_type == MSG_TYPE_SERVER_ERROR_RESPONSE:
         error_code = struct.unpack(">i", data[offset : offset + 4])[0]
         offset += 4
-    elif flags & FLAG_POS_SEQUENCE or flags & FLAG_LAST_AUDIO:
+    elif flags & 0b0001:  # bit 0 set = a sequence number field is present
         sequence = struct.unpack(">i", data[offset : offset + 4])[0]
         offset += 4
 
@@ -173,21 +192,19 @@ class VolcengineAsrSession:
         self._ws: websockets.ClientConnection | None = None
         self._recv_task: asyncio.Task | None = None
         self._sequence = 1
+        # How many settled ("definite") utterances we've already emitted as
+        # finals, so cumulative responses don't re-emit them.
+        self._definite_sent = 0
         self._stopping = False
 
     async def start(self) -> None:
-        if not (
-            _settings.volcengine_app_id
-            and _settings.volcengine_access_token
-            and _settings.volcengine_asr_resource_id
-        ):
+        if not (_settings.volcengine_api_key and _settings.volcengine_asr_resource_id):
             raise RuntimeError("VOLCENGINE_* 未配置")
         await self._connect()
 
     async def _connect(self) -> None:
         headers = {
-            "X-Api-App-Key": _settings.volcengine_app_id,
-            "X-Api-Access-Key": _settings.volcengine_access_token,
+            "X-Api-Key": _settings.volcengine_api_key,
             "X-Api-Resource-Id": _settings.volcengine_asr_resource_id,
             "X-Api-Connect-Id": uuid.uuid4().hex,
         }
@@ -195,9 +212,19 @@ class VolcengineAsrSession:
             _settings.volcengine_asr_ws_url, additional_headers=headers
         )
         self._sequence = 1
+        self._definite_sent = 0
         request = {
+            "user": {"uid": "pathpocket"},
             "audio": {"format": "pcm", "rate": 16000, "channel": 1, "bits": 16},
-            "request": {"model_name": "bigmodel"},
+            "request": {
+                "model_name": "bigmodel",
+                # Without this the response carries only a cumulative `text`
+                # with no per-sentence boundaries, so there'd be no way to tell
+                # a settled sentence from the in-progress tail.
+                "show_utterances": True,
+                "enable_punc": True,
+                "enable_itn": True,
+            },
         }
         await self._ws.send(encode_full_client_request(request, sequence=self._sequence))
         self._recv_task = asyncio.create_task(self._receive_loop())
@@ -225,15 +252,19 @@ class VolcengineAsrSession:
             )
             return
 
-        payload = frame["payload"]
-        for utterance in payload.get("utterances") or []:
-            text = utterance.get("text", "")
-            if not text:
-                continue
-            is_final = bool(utterance.get("definite"))
-            self._queue.put_nowait(
-                {"type": "final" if is_final else "partial", "text": text}
-            )
+        # Results are cumulative: every response repeats all utterances so far,
+        # so only the settled ones we haven't emitted yet become "final". The
+        # trailing unsettled utterance is the live partial.
+        utterances = (frame["payload"].get("result") or {}).get("utterances") or []
+        settled = [u for u in utterances if u.get("definite")]
+        for utterance in settled[self._definite_sent :]:
+            if text := utterance.get("text", ""):
+                self._queue.put_nowait({"type": "final", "text": text})
+        self._definite_sent = len(settled)
+
+        for utterance in utterances:
+            if not utterance.get("definite") and (text := utterance.get("text", "")):
+                self._queue.put_nowait({"type": "partial", "text": text})
 
     async def _on_connection_ended(self) -> None:
         # The server closed the socket. If the user didn't ask us to stop,
@@ -266,6 +297,15 @@ class VolcengineAsrSession:
         if self._ws is None:
             return
         self._stopping = True
+        # Signal end-of-audio with a negative sequence so the server flushes
+        # whatever it's still holding before we tear the socket down.
+        self._sequence += 1
+        try:
+            await self._ws.send(
+                encode_audio_only_request(b"", self._sequence, is_last=True)
+            )
+        except Exception:
+            pass
         try:
             await self._ws.close()
         except Exception:

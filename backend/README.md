@@ -31,7 +31,7 @@ cp .env.example .env
 | `DASHSCOPE_API_KEY` | 阿里云百炼 API Key，语音输入（`/asr/stream`，`engine=aliyun`）用。未设置时该引擎会返回错误但不影响其他功能。在 https://bailian.console.aliyun.com 开通后创建 API-KEY |
 | `ASR_MODEL` | 语音识别模型，默认 `paraformer-realtime-v2` |
 | `ASR_VOCABULARY_ID` | 可选。病理术语热词表 ID，留空禁用 |
-| `VOLCENGINE_APP_ID` / `VOLCENGINE_ACCESS_TOKEN` / `VOLCENGINE_ASR_RESOURCE_ID` | 火山引擎（豆包语音）流式识别用（`engine=volcengine`）。在 https://console.volcengine.com 开通"语音技术"、创建应用拿到 App ID / Access Token，再在资源管理页找到流式语音识别的 Resource Id。未设置时该引擎会返回错误但不影响其他功能 |
+| `VOLCENGINE_API_KEY` / `VOLCENGINE_ASR_RESOURCE_ID` | 火山引擎（豆包语音）流式识别用（`engine=volcengine`）。在 https://console.volcengine.com 开通"豆包语音"、API 服务中心找到流式语音识别对应的服务，获取 API Key（新版单一密钥鉴权，走 `X-Api-Key`，不是旧版的 App ID + Access Token 组合）。`VOLCENGINE_ASR_RESOURCE_ID` 必须和账号实际开通的模型版本/计费方式一致（`volc.bigasr.sauc.duration`/`.concurrent` = 流式识别 1.0 小时版/并发版；`volc.seedasr.sauc.duration`/`.concurrent` = 流式识别 2.0 Seed-ASR），填错会在握手阶段直接 403 `requested resource not granted`。未设置时该引擎会返回错误但不影响其他功能 |
 
 > Docker Compose 需要这些变量在启动 `docker-compose up` 前已存在于 shell 或 `backend/.env`（compose 会自动读取 `.env` 做变量替换），否则容器里对应变量为空，该引擎的语音识别会报错。
 
