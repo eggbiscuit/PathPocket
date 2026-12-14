@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../core/platform_surfaces.dart';
 import '../../../core/theme.dart';
 import 'auth_provider.dart';
 
@@ -53,6 +54,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(authProvider);
     final p = context.palette;
+    final isAndroid = isAndroidPlatform(context);
+    final isIOS = isIOSPlatform(context);
 
     ref.listen<AuthState>(authProvider, (prev, next) {
       if (next.registerSuccess && !(prev?.registerSuccess ?? false)) {
@@ -68,10 +71,141 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             content: Text(err),
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadius.md)),
+              borderRadius: BorderRadius.circular(AppRadius.md),
+            ),
           ));
       }
     });
+
+    final fieldFill = isAndroid
+        ? p.bgPage
+        : (isIOS ? p.bgSurface.withValues(alpha: 0.78) : p.bgInput);
+    final fieldBorder = isAndroid
+        ? OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: BorderSide.none,
+          )
+        : OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            borderSide: BorderSide(color: p.divider),
+          );
+
+    final form = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '申请加入 PathPocket',
+          style: GoogleFonts.dmSerifDisplay(
+            fontSize: 24,
+            color: p.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '提交后需由管理员审批，通过后即可使用完整病理工作区。',
+          style: GoogleFonts.dmSans(
+            fontSize: 13,
+            color: p.textSecondary,
+            height: 1.5,
+          ),
+        ),
+        const SizedBox(height: 24),
+        TextField(
+          controller: _email,
+          keyboardType: TextInputType.emailAddress,
+          onChanged: (_) {
+            if (_emailError != null) _validateEmail(_email.text);
+          },
+          style: GoogleFonts.dmSans(color: p.textPrimary, fontSize: 15),
+          decoration: InputDecoration(
+            labelText: '邮箱 *',
+            labelStyle: GoogleFonts.dmSans(color: p.textTertiary),
+            errorText: _emailError,
+            fillColor: fieldFill,
+            border: fieldBorder,
+            enabledBorder: fieldBorder,
+            prefixIcon: Icon(
+              Icons.email_outlined,
+              size: 18,
+              color: p.textTertiary,
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          controller: _password,
+          obscureText: _obscure,
+          style: GoogleFonts.dmSans(color: p.textPrimary, fontSize: 15),
+          decoration: InputDecoration(
+            labelText: '密码（至少 6 位）*',
+            labelStyle: GoogleFonts.dmSans(color: p.textTertiary),
+            fillColor: fieldFill,
+            border: fieldBorder,
+            enabledBorder: fieldBorder,
+            prefixIcon: Icon(
+              Icons.lock_outline,
+              size: 18,
+              color: p.textTertiary,
+            ),
+            suffixIcon: IconButton(
+              icon: Icon(
+                _obscure
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 18,
+                color: p.textTertiary,
+              ),
+              onPressed: () => setState(() => _obscure = !_obscure),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          controller: _name,
+          style: GoogleFonts.dmSans(color: p.textPrimary, fontSize: 15),
+          decoration: InputDecoration(
+            labelText: '姓名（可选）',
+            labelStyle: GoogleFonts.dmSans(color: p.textTertiary),
+            fillColor: fieldFill,
+            border: fieldBorder,
+            enabledBorder: fieldBorder,
+            prefixIcon: Icon(
+              Icons.person_outline,
+              size: 18,
+              color: p.textTertiary,
+            ),
+          ),
+        ),
+        const SizedBox(height: 26),
+        SizedBox(
+          height: 48,
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: isAndroid ? p.primary : p.textPrimary,
+              foregroundColor: Colors.white,
+              shape: const StadiumBorder(),
+            ),
+            onPressed: state.isLoading ? null : _submit,
+            child: state.isLoading
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : Text(
+                    '提交申请',
+                    style: GoogleFonts.dmSans(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 15,
+                    ),
+                  ),
+          ),
+        ),
+      ],
+    );
 
     return Scaffold(
       backgroundColor: p.bgPage,
@@ -79,14 +213,17 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         backgroundColor: p.bgPage,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: p.textSecondary),
+          icon: Icon(Icons.arrow_back_rounded, color: p.textPrimary),
           onPressed: () => context.go('/login'),
         ),
-        title: Text('申请注册',
-            style: GoogleFonts.dmSans(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: p.textPrimary)),
+        title: Text(
+          '申请注册',
+          style: GoogleFonts.dmSans(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: p.textPrimary,
+          ),
+        ),
       ),
       body: GestureDetector(
         onTap: () => FocusScope.of(context).unfocus(),
@@ -94,91 +231,26 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         child: SafeArea(
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
+              constraints: const BoxConstraints(maxWidth: 420),
               child: SingleChildScrollView(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      '注册后需由管理员审批才能登录使用。',
-                      style: GoogleFonts.dmSans(
-                          fontSize: 13, color: p.textSecondary, height: 1.5),
-                    ),
-                    const SizedBox(height: 24),
-                    TextField(
-                      controller: _email,
-                      keyboardType: TextInputType.emailAddress,
-                      onChanged: (_) {
-                        if (_emailError != null) _validateEmail(_email.text);
-                      },
-                      style: GoogleFonts.dmSans(color: p.textPrimary),
-                      decoration: InputDecoration(
-                        labelText: '邮箱 *',
-                        labelStyle:
-                            GoogleFonts.dmSans(color: p.textTertiary),
-                        errorText: _emailError,
-                        prefixIcon: Icon(Icons.email_outlined,
-                            size: 18, color: p.textTertiary),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _password,
-                      obscureText: _obscure,
-                      style: GoogleFonts.dmSans(color: p.textPrimary),
-                      decoration: InputDecoration(
-                        labelText: '密码（至少 6 位）*',
-                        labelStyle:
-                            GoogleFonts.dmSans(color: p.textTertiary),
-                        prefixIcon: Icon(Icons.lock_outline,
-                            size: 18, color: p.textTertiary),
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            _obscure
-                                ? Icons.visibility_off_outlined
-                                : Icons.visibility_outlined,
-                            size: 18,
-                            color: p.textTertiary,
-                          ),
-                          onPressed: () =>
-                              setState(() => _obscure = !_obscure),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _name,
-                      style: GoogleFonts.dmSans(color: p.textPrimary),
-                      decoration: InputDecoration(
-                        labelText: '姓名（可选）',
-                        labelStyle:
-                            GoogleFonts.dmSans(color: p.textTertiary),
-                        prefixIcon: Icon(Icons.person_outline,
-                            size: 18, color: p.textTertiary),
-                      ),
-                    ),
-                    const SizedBox(height: 28),
-                    SizedBox(
-                      height: 46,
-                      child: FilledButton(
-                        onPressed: state.isLoading ? null : _submit,
-                        child: state.isLoading
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2, color: Colors.white),
-                              )
-                            : Text('提交申请',
-                                style: GoogleFonts.dmSans(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 15)),
-                      ),
-                    ),
-                  ],
-                ),
+                    const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
+                child: isIOS
+                    ? LiquidGlassSurface(
+                        borderRadius: BorderRadius.circular(28),
+                        padding: const EdgeInsets.all(24),
+                        child: form,
+                      )
+                    : isAndroid
+                        ? Container(
+                            padding: const EdgeInsets.all(24),
+                            decoration: BoxDecoration(
+                              color: p.m3ContainerLow,
+                              borderRadius: BorderRadius.circular(28),
+                            ),
+                            child: form,
+                          )
+                        : form,
               ),
             ),
           ),

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../../core/platform_surfaces.dart';
 import '../../../core/storage/secure_token_store.dart';
 import '../../../core/theme.dart';
 import '../../settings/presentation/asr_engine_provider.dart';
@@ -23,10 +24,6 @@ bool get _isDesktop =>
 /// Mic button that adapts interaction to the platform:
 /// - Mobile (iOS/Android): press-and-hold to record, release to commit
 /// - Desktop / Web: click to start, click again to stop
-///
-/// Audio is streamed as 16 kHz PCM16 to the backend `/asr/stream` WebSocket,
-/// which proxies to Aliyun DashScope. Unlike the old `speech_to_text` engine
-/// (browser cloud STT, unreachable in China on Web), this works on all platforms.
 class VoiceInputButton extends ConsumerStatefulWidget {
   const VoiceInputButton({super.key, required this.controller});
 
@@ -47,8 +44,6 @@ class _VoiceInputButtonState extends ConsumerState<VoiceInputButton> {
 
   StreamSubscription<AsrEvent>? _asrSub;
 
-  /// Ensures mic permission. On mobile, surfaces an "open settings" action when
-  /// the user has permanently denied it.
   Future<bool> _ensurePermission() async {
     if (!kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.android ||
@@ -68,7 +63,6 @@ class _VoiceInputButtonState extends ConsumerState<VoiceInputButton> {
       }
       return false;
     }
-    // Web / desktop: the record package + browser prompt handle permission.
     if (!await _recorder.hasPermission()) {
       _notify('需要麦克风权限才能使用语音输入');
       return false;
@@ -113,8 +107,6 @@ class _VoiceInputButtonState extends ConsumerState<VoiceInputButton> {
   }
 
   Future<void> _startListening() async {
-    // Re-entrancy guard: taps/long-presses can arrive during the await gaps
-    // below or while the recorder is still winding down.
     if (_listening || _starting) return;
     _starting = true;
     try {
@@ -147,7 +139,8 @@ class _VoiceInputButtonState extends ConsumerState<VoiceInputButton> {
       _showOverlay();
 
       final engine = ref.read(asrEngineProvider).wireValue;
-      _asrSub = _asr.streamRecognize(audio, token: token, engine: engine).listen(
+      _asrSub =
+          _asr.streamRecognize(audio, token: token, engine: engine).listen(
         (event) {
           if (!mounted) return;
           switch (event) {
@@ -167,11 +160,6 @@ class _VoiceInputButtonState extends ConsumerState<VoiceInputButton> {
           debugPrint('[voice] asr stream error: $e');
           if (mounted) _stopListening();
         },
-        // The backend transparently restarts the recognition session on
-        // silence/transient drops, so a "done" here (server sent "closed"
-        // with no error) should only happen after our own stop request —
-        // but reset the UI defensively if it ever fires while still
-        // listening, so a mic icon can't get stuck lit with no live stream.
         onDone: () {
           if (mounted && _listening) _stopListening();
         },
@@ -189,10 +177,6 @@ class _VoiceInputButtonState extends ConsumerState<VoiceInputButton> {
 
   Future<void> _stopListening() async {
     if (!_listening) return;
-    // Stopping the recorder completes the audio stream, which tells the
-    // repository to flush "__stop__" and lets the server emit final results
-    // before closing. We tear down the overlay/state immediately for
-    // responsiveness; any late final event still commits via _commitText.
     await _recorder.stop();
     _removeOverlay();
     if (mounted) {
@@ -216,8 +200,6 @@ class _VoiceInputButtonState extends ConsumerState<VoiceInputButton> {
     );
   }
 
-  // ── Live transcript overlay ───────────────────────────────────────────────
-
   void _showOverlay() {
     _removeOverlay();
     final overlayState = Overlay.of(context, rootOverlay: true);
@@ -236,20 +218,16 @@ class _VoiceInputButtonState extends ConsumerState<VoiceInputButton> {
     _overlay = null;
   }
 
-  // ── Desktop: click-to-toggle ──────────────────────────────────────────────
-
   Widget _desktopButton() {
     return Tooltip(
       message: _listening ? '点击停止录音' : '点击开始语音输入',
       child: InkResponse(
-        radius: 22,
+        radius: 20,
         onTap: () => _listening ? _stopListening() : _startListening(),
         child: _MicIcon(listening: _listening),
       ),
     );
   }
-
-  // ── Mobile: press-and-hold ────────────────────────────────────────────────
 
   Widget _mobileButton() {
     // No Tooltip here: on Android a Tooltip defaults to longPress trigger and
@@ -265,21 +243,31 @@ class _VoiceInputButtonState extends ConsumerState<VoiceInputButton> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
+    final isAndroid = isAndroidPlatform(context);
+    final baseSize = isAndroid ? 40.0 : 34.0;
+
     return Stack(
       alignment: Alignment.center,
       children: [
         AnimatedContainer(
           duration: const Duration(milliseconds: 200),
-          width: _listening ? 52 : 40,
-          height: _listening ? 52 : 40,
+          width: _listening ? baseSize + 8 : baseSize,
+          height: _listening ? baseSize + 8 : baseSize,
           decoration: BoxDecoration(
             color: _listening
-                ? context.palette.error.withValues(alpha: 0.15)
+                ? p.accent.withValues(alpha: 0.14)
                 : Colors.transparent,
             shape: BoxShape.circle,
           ),
         ),
-        _isDesktop ? _desktopButton() : _mobileButton(),
+        SizedBox(
+          width: baseSize,
+          height: baseSize,
+          child: Center(
+            child: _isDesktop ? _desktopButton() : _mobileButton(),
+          ),
+        ),
       ],
     );
   }
@@ -293,15 +281,15 @@ class _MicIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Icon(
-      listening ? Icons.mic : Icons.mic_none,
-      color: listening ? p.error : p.textTertiary,
-      size: 24,
+      listening ? Icons.mic_rounded : Icons.mic_none_rounded,
+      color: listening ? p.accent : p.textSecondary,
+      size: 20,
     );
   }
 }
 
-/// Floating panel shown above the keyboard/input bar while recording,
-/// displaying the live (partial) transcript — mirrors 豆包 / Gemini.
+/// Floating live-transcript pill rendered in Liquid Glass on iOS and
+/// Material 3 tonal surface on Android.
 class _PartialTranscriptOverlay extends StatelessWidget {
   const _PartialTranscriptOverlay({
     required this.partial,
@@ -313,46 +301,72 @@ class _PartialTranscriptOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final isIOS = isIOSPlatform(context);
+    final isAndroid = isAndroidPlatform(context);
+
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: p.accent,
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Text(
+            partial.isEmpty ? '正在聆听病理口述…' : partial,
+            style: GoogleFonts.dmSans(
+              fontSize: 14,
+              height: 1.4,
+              color: partial.isEmpty ? p.textTertiary : p.textPrimary,
+            ),
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
+
     return Positioned(
       left: 24,
       right: 24,
-      bottom: bottomInset + 120,
+      bottom: bottomInset + 132,
       child: IgnorePointer(
         child: Center(
-          child: Container(
+          child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-            decoration: BoxDecoration(
-              color: p.bgSurface,
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-              border: Border.all(color: p.divider),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x22000000),
-                  blurRadius: 16,
-                  offset: Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.mic, size: 18, color: p.error),
-                const SizedBox(width: 10),
-                Flexible(
-                  child: Text(
-                    partial.isEmpty ? '正在聆听…' : partial,
-                    style: GoogleFonts.dmSans(
-                      fontSize: 14,
-                      height: 1.4,
-                      color: partial.isEmpty ? p.textTertiary : p.textPrimary,
+            child: isIOS
+                ? LiquidGlassSurface(
+                    borderRadius: BorderRadius.circular(20),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 14,
                     ),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
+                    child: row,
+                  )
+                : Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 14,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isAndroid ? p.m3ContainerHigh : p.bgSurface,
+                      borderRadius: BorderRadius.circular(20),
+                      border: isAndroid ? null : Border.all(color: p.divider),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x1E000000),
+                          blurRadius: 18,
+                          offset: Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: row,
                   ),
-                ),
-              ],
-            ),
           ),
         ),
       ),
