@@ -9,7 +9,7 @@ import '../../../core/theme.dart';
 import '../domain/message.dart';
 import 'chat_provider.dart';
 
-// ── Streaming indicator (dots) ────────────────────────────────────────────────
+// ── Streaming indicator (calm pulsing dots) ───────────────────────────────────
 
 class StreamingIndicator extends StatefulWidget {
   const StreamingIndicator({super.key});
@@ -20,15 +20,15 @@ class StreamingIndicator extends StatefulWidget {
 
 class _StreamingIndicatorState extends State<StreamingIndicator>
     with SingleTickerProviderStateMixin {
-  late AnimationController _ctrl;
-  late Animation<double> _anim;
+  late final AnimationController _ctrl;
+  late final Animation<double> _anim;
 
   @override
   void initState() {
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 900),
+      duration: const Duration(milliseconds: 950),
     )..repeat(reverse: true);
     _anim = CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut);
   }
@@ -42,31 +42,36 @@ class _StreamingIndicatorState extends State<StreamingIndicator>
   @override
   Widget build(BuildContext context) {
     final primary = context.palette.primary;
-    return Row(
-      children: List.generate(3, (i) {
-        return AnimatedBuilder(
-          animation: _anim,
-          builder: (_, __) {
-            final delay = i * 0.33;
-            final val = (((_anim.value + delay) % 1.0));
-            final opacity = (val < 0.5 ? val * 2 : (1 - val) * 2).clamp(0.3, 1.0);
-            return Container(
-              margin: EdgeInsets.only(right: i < 2 ? 4 : 0),
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(
-                color: primary.withValues(alpha: opacity),
-                shape: BoxShape.circle,
-              ),
-            );
-          },
-        );
-      }),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: List.generate(3, (i) {
+          return AnimatedBuilder(
+            animation: _anim,
+            builder: (_, __) {
+              final delay = i * 0.33;
+              final val = (_anim.value + delay) % 1.0;
+              final opacity =
+                  (val < 0.5 ? val * 2 : (1 - val) * 2).clamp(0.28, 1.0);
+              return Container(
+                margin: EdgeInsets.only(right: i < 2 ? 5 : 0),
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: primary.withValues(alpha: opacity),
+                  shape: BoxShape.circle,
+                ),
+              );
+            },
+          );
+        }),
+      ),
     );
   }
 }
 
-// ── Markdown content with streaming cursor ────────────────────────────────────
+// ── Editorial Markdown content with Booktabs three-line tables ────────────────
 
 class MarkdownContent extends StatefulWidget {
   const MarkdownContent({
@@ -88,7 +93,7 @@ class MarkdownContent extends StatefulWidget {
 
 class _MarkdownContentState extends State<MarkdownContent>
     with SingleTickerProviderStateMixin {
-  late AnimationController _cursorCtrl;
+  late final AnimationController _cursorCtrl;
 
   @override
   void initState() {
@@ -120,43 +125,97 @@ class _MarkdownContentState extends State<MarkdownContent>
           selectable: true,
           extensionSet: md.ExtensionSet.gitHubFlavored,
           styleSheet: MarkdownStyleSheet(
+            blockSpacing: 12,
             p: GoogleFonts.dmSans(
-              fontSize: 15, height: 1.65, color: textColor),
-            strong: GoogleFonts.dmSans(
-              fontSize: 15, fontWeight: FontWeight.w700, color: textColor),
-            em: GoogleFonts.dmSans(
-              fontSize: 15, fontStyle: FontStyle.italic, color: textColor),
-            h1: GoogleFonts.dmSerifDisplay(
-              fontSize: 20, color: textColor),
-            h2: GoogleFonts.dmSans(
-              fontSize: 17, fontWeight: FontWeight.w700, color: textColor),
-            h3: GoogleFonts.dmSans(
-              fontSize: 15, fontWeight: FontWeight.w600, color: textColor),
-            code: GoogleFonts.jetBrainsMono(
-              fontSize: 13,
-              backgroundColor: isDark
-                  ? const Color(0xFF1A1A1A)
-                  : const Color(0xFFF0EDEA),
+              fontSize: 15,
+              height: 1.72,
               color: textColor,
             ),
-            a: GoogleFonts.dmSans(
+            strong: GoogleFonts.dmSans(
               fontSize: 15,
-              color: p.primary,
               fontWeight: FontWeight.w600,
-              decoration: TextDecoration.underline,
-              decorationStyle: TextDecorationStyle.dotted,
+              color: textColor,
             ),
+            em: GoogleFonts.dmSans(
+              fontSize: 15,
+              fontStyle: FontStyle.italic,
+              color: textColor,
+            ),
+            h1: GoogleFonts.dmSerifDisplay(
+              fontSize: 21,
+              height: 1.32,
+              color: textColor,
+            ),
+            h2: GoogleFonts.dmSerifDisplay(
+              fontSize: 18.5,
+              height: 1.36,
+              color: textColor,
+            ),
+            h3: GoogleFonts.dmSans(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w600,
+              height: 1.45,
+              color: textColor,
+            ),
+            code: GoogleFonts.dmSans(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w500,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              backgroundColor: isDark
+                  ? const Color(0xFF26222C)
+                  : const Color(0xFFEDE8DF),
+              color: textColor,
+            ),
+            codeblockDecoration: BoxDecoration(
+              color: isDark
+                  ? const Color(0xFF1C1921)
+                  : const Color(0xFFF3EFE8),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            a: GoogleFonts.dmSans(
+              fontSize: 13.5,
+              color: p.accent,
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              decoration: TextDecoration.none,
+            ),
+            blockquotePadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             blockquoteDecoration: BoxDecoration(
               border: Border(
                 left: BorderSide(
                   color: p.primary,
-                  width: 3,
+                  width: 2.5,
                 ),
               ),
-              color: p.primaryContainer,
+              color: p.bgSidebar.withValues(alpha: 0.55),
             ),
             listBullet: GoogleFonts.dmSans(
-              fontSize: 15, color: secondaryColor),
+              fontSize: 15,
+              color: secondaryColor,
+            ),
+            // Academic Booktabs three-line table (zero vertical gridlines)
+            tableHead: GoogleFonts.dmSans(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: secondaryColor,
+            ),
+            tableBody: GoogleFonts.dmSans(
+              fontSize: 13,
+              height: 1.5,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: textColor,
+            ),
+            tableBorder: TableBorder(
+              top: BorderSide(color: p.ruleStrong, width: 1.5),
+              bottom: BorderSide(color: p.ruleStrong, width: 1.5),
+              horizontalInside: BorderSide(color: p.divider, width: 0.75),
+            ),
+            tableCellsPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 8,
+            ),
+            tableColumnWidth: const IntrinsicColumnWidth(),
           ),
           onTapLink: (text, href, _) {
             if (href != null && href.startsWith('cite://')) {
@@ -164,17 +223,20 @@ class _MarkdownContentState extends State<MarkdownContent>
             }
           },
         ),
-        // Streaming cursor ▌
         if (widget.isStreaming)
-          AnimatedBuilder(
-            animation: _cursorCtrl,
-            builder: (_, __) => Opacity(
-              opacity: _cursorCtrl.value,
-              child: Text(
-                '▌',
-                style: GoogleFonts.dmSans(
-                  fontSize: 15,
-                  color: p.primary,
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: AnimatedBuilder(
+              animation: _cursorCtrl,
+              builder: (_, __) => Opacity(
+                opacity: _cursorCtrl.value,
+                child: Container(
+                  width: 6,
+                  height: 15,
+                  decoration: BoxDecoration(
+                    color: p.accent,
+                    borderRadius: BorderRadius.circular(1.5),
+                  ),
                 ),
               ),
             ),
@@ -184,7 +246,10 @@ class _MarkdownContentState extends State<MarkdownContent>
   }
 
   static String _preprocessCitations(String text) {
-    return text.replaceAllMapped(
+    // Strip raw internal `[ref: ...]` metadata artifacts if present, while
+    // converting numeric citations `[1]` / `【1】` into clickable cite links.
+    final cleaned = text.replaceAll(RegExp(r'\[ref:[^\]]+\]'), '');
+    return cleaned.replaceAllMapped(
       RegExp(r'(?:【(\d+)】|\[(\d+)\])'),
       (m) {
         final idx = m.group(1) ?? m.group(2) ?? '';
@@ -194,7 +259,7 @@ class _MarkdownContentState extends State<MarkdownContent>
   }
 }
 
-// ── Action row (copy / thumbs / regenerate) ───────────────────────────────────
+// ── Quiet action row (copy / thumbs / regenerate) ─────────────────────────────
 
 class MessageActionRow extends StatelessWidget {
   const MessageActionRow({
@@ -214,70 +279,69 @@ class MessageActionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final iconColor = p.textTertiary;
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Row(
-        children: [
-          _Btn(
-            icon: Icons.content_copy_outlined,
-            tooltip: '复制',
-            color: iconColor,
-            onTap: () async {
-              await Clipboard.setData(ClipboardData(text: message.content));
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: const Text('已复制'),
-                    duration: const Duration(seconds: 1),
-                    behavior: SnackBarBehavior.floating,
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _Btn(
+          icon: Icons.content_copy_outlined,
+          tooltip: '复制',
+          color: iconColor,
+          onTap: () async {
+            await Clipboard.setData(ClipboardData(text: message.content));
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: const Text('已复制回答'),
+                  duration: const Duration(seconds: 1),
+                  behavior: SnackBarBehavior.floating,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.md),
                   ),
-                );
-              }
-            },
-          ),
-          _Btn(
-            icon: message.feedback == Feedback.thumbsUp
-                ? Icons.thumb_up
-                : Icons.thumb_up_outlined,
-            tooltip: '有帮助',
-            color: message.feedback == Feedback.thumbsUp
-                ? p.primary
-                : iconColor,
-            onTap: () => ref
-                .read(chatProvider(conversationId).notifier)
-                .setFeedback(
-                  message.id,
-                  message.feedback == Feedback.thumbsUp
-                      ? Feedback.none
-                      : Feedback.thumbsUp,
                 ),
-          ),
+              );
+            }
+          },
+        ),
+        _Btn(
+          icon: message.feedback == Feedback.thumbsUp
+              ? Icons.thumb_up_rounded
+              : Icons.thumb_up_outlined,
+          tooltip: '有帮助',
+          color:
+              message.feedback == Feedback.thumbsUp ? p.accent : iconColor,
+          onTap: () => ref
+              .read(chatProvider(conversationId).notifier)
+              .setFeedback(
+                message.id,
+                message.feedback == Feedback.thumbsUp
+                    ? Feedback.none
+                    : Feedback.thumbsUp,
+              ),
+        ),
+        _Btn(
+          icon: message.feedback == Feedback.thumbsDown
+              ? Icons.thumb_down_rounded
+              : Icons.thumb_down_outlined,
+          tooltip: '需要改进',
+          color:
+              message.feedback == Feedback.thumbsDown ? p.error : iconColor,
+          onTap: () => ref
+              .read(chatProvider(conversationId).notifier)
+              .setFeedback(
+                message.id,
+                message.feedback == Feedback.thumbsDown
+                    ? Feedback.none
+                    : Feedback.thumbsDown,
+              ),
+        ),
+        if (onRegenerate != null)
           _Btn(
-            icon: message.feedback == Feedback.thumbsDown
-                ? Icons.thumb_down
-                : Icons.thumb_down_outlined,
-            tooltip: '需要改进',
-            color: message.feedback == Feedback.thumbsDown
-                ? p.error
-                : iconColor,
-            onTap: () => ref
-                .read(chatProvider(conversationId).notifier)
-                .setFeedback(
-                  message.id,
-                  message.feedback == Feedback.thumbsDown
-                      ? Feedback.none
-                      : Feedback.thumbsDown,
-                ),
+            icon: Icons.refresh_rounded,
+            tooltip: '重新生成',
+            color: iconColor,
+            onTap: onRegenerate!,
           ),
-          if (onRegenerate != null)
-            _Btn(
-              icon: Icons.refresh,
-              tooltip: '重新生成',
-              color: iconColor,
-              onTap: onRegenerate!,
-            ),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -304,6 +368,7 @@ class _BtnState extends State<_Btn> {
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
+      cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: Tooltip(
@@ -312,15 +377,15 @@ class _BtnState extends State<_Btn> {
           onTap: widget.onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 120),
-            margin: const EdgeInsets.only(right: 2),
+            margin: const EdgeInsets.only(left: 2),
             padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
               color: _hovered
-                  ? widget.color.withValues(alpha: 0.1)
+                  ? widget.color.withValues(alpha: 0.10)
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(AppRadius.sm),
             ),
-            child: Icon(widget.icon, size: 14, color: widget.color),
+            child: Icon(widget.icon, size: 15, color: widget.color),
           ),
         ),
       ),

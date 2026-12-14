@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:super_drag_and_drop/super_drag_and_drop.dart';
 
+import '../../../core/platform_surfaces.dart';
 import '../../../core/theme.dart';
 import '../data/image_input_service.dart';
 import '../domain/pending_image.dart';
@@ -10,7 +11,8 @@ import 'roi_cropper_screen.dart';
 
 /// Bottom sheet / modal for picking an image, with optional ROI crop.
 ///
-/// Returns a [PendingImage] via [Navigator.pop] or null if cancelled.
+/// Adapts surface to Liquid Glass on iOS and Material 3 tonal container on
+/// Android. Returns a [PendingImage] via [Navigator.pop] or null if cancelled.
 class ImagePickerSheet extends ConsumerStatefulWidget {
   const ImagePickerSheet({super.key});
 
@@ -61,7 +63,7 @@ class _ImagePickerSheetState extends ConsumerState<ImagePickerSheet> {
         fullscreenDialog: true,
       ),
     );
-    if (cropped == null) return img; // user skipped crop
+    if (cropped == null) return img;
     return img.copyWith(bytes: cropped);
   }
 
@@ -69,6 +71,8 @@ class _ImagePickerSheetState extends ConsumerState<ImagePickerSheet> {
   Widget build(BuildContext context) {
     final service = ref.read(imageInputServiceProvider);
     final p = context.palette;
+    final isIOS = isIOSPlatform(context);
+    final isAndroid = isAndroidPlatform(context);
 
     final options = _isMobile
         ? [
@@ -86,48 +90,53 @@ class _ImagePickerSheetState extends ConsumerState<ImagePickerSheet> {
         : [
             (
               icon: Icons.folder_open_outlined,
-              label: '文件',
+              label: '选择文件',
               onTap: () => _handle(() => service.pickFromGallery()),
             ),
             (
               icon: Icons.content_paste_outlined,
-              label: '剪贴板',
+              label: '剪贴板粘贴',
               onTap: () => _handle(() => service.pasteFromClipboard()),
             ),
           ];
 
-    return SafeArea(
+    final sheetBody = SafeArea(
+      top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
         child: _loading
             ? SizedBox(
-                height: 96,
+                height: 100,
                 child: Center(
-                  child: CircularProgressIndicator(color: p.primary),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: p.primary,
+                  ),
                 ),
               )
             : Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    width: 40,
+                    width: isAndroid ? 32 : 40,
                     height: 4,
                     margin: const EdgeInsets.only(bottom: 18),
                     decoration: BoxDecoration(
-                      color: p.divider,
-                      borderRadius: BorderRadius.circular(2),
+                      color: p.textPrimary.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(999),
                     ),
                   ),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.start,
                     children: [
                       for (final o in options)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 16),
-                          child: _IconCard(
-                            icon: o.icon,
-                            label: o.label,
-                            onTap: o.onTap,
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: _OptionCard(
+                              icon: o.icon,
+                              label: o.label,
+                              onTap: o.onTap,
+                            ),
                           ),
                         ),
                     ],
@@ -136,11 +145,21 @@ class _ImagePickerSheetState extends ConsumerState<ImagePickerSheet> {
               ),
       ),
     );
+
+    if (isIOS) {
+      return LiquidGlassSurface(
+        isSheet: true,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+        child: Material(color: Colors.transparent, child: sheetBody),
+      );
+    }
+
+    return sheetBody;
   }
 }
 
-class _IconCard extends StatelessWidget {
-  const _IconCard({
+class _OptionCard extends StatelessWidget {
+  const _OptionCard({
     required this.icon,
     required this.label,
     required this.onTap,
@@ -152,32 +171,42 @@ class _IconCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: p.primaryContainer,
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-            ),
-            child: Icon(icon, color: p.primary, size: 24),
+    final isAndroid = isAndroidPlatform(context);
+    final isIOS = isIOSPlatform(context);
+
+    return Material(
+      color: isAndroid
+          ? p.bgSurface
+          : (isIOS ? p.bgSurface.withValues(alpha: 0.65) : p.bgSurface),
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: p.primaryContainer,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(icon, color: p.onPrimaryContainer, size: 22),
+              ),
+              const SizedBox(height: 10),
+              Text(label, style: AppTextStyles.label(context)),
+            ],
           ),
-          const SizedBox(height: 8),
-          Text(label, style: AppTextStyles.caption(context)),
-        ],
+        ),
       ),
     );
   }
 }
 
 /// Drop target overlay that captures image files dragged onto the chat area.
-///
-/// Wraps [child] and calls [onDropped] when an image is dropped.
 class ImageDropTarget extends ConsumerWidget {
   const ImageDropTarget({
     super.key,
@@ -194,7 +223,7 @@ class ImageDropTarget extends ConsumerWidget {
         defaultTargetPlatform != TargetPlatform.macOS &&
         defaultTargetPlatform != TargetPlatform.windows &&
         defaultTargetPlatform != TargetPlatform.linux) {
-      return child; // drag-drop only meaningful on desktop/web
+      return child;
     }
     final service = ref.read(imageInputServiceProvider);
     return DropRegion(
